@@ -49,9 +49,18 @@ function App() {
         setStatus(
           active ? 'Support can control this screen.' : 'Remote control ended.',
         ),
+      onLiveView: active =>
+        setStatus(
+          active ? 'Support is watching this screen live.' : 'Live view ended.',
+        ),
       onLiveEnded: () => setStatus('Live session ended.'),
       onError: error => setStatus(`Snaply error: ${error.code}`),
     });
+    //    Is support watching or driving the app right now? Ask before anything you would rather not
+    //    show or do meanwhile (package 1.1.0 and later):
+    //
+    //      if (Snaply.isLiveViewActive || Snaply.isRemoteControlActive) { /* hold it back */ }
+
     // 2. Configure once, with the key of this platform's product. `user` is optional — without
     //    it the device stays anonymous and support finds it by the support code.
     Snaply.configure({
