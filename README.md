@@ -56,8 +56,10 @@ The box is painted **on the device, before the image is encoded**, and a hidden 
 a tap nor text from an agent with remote control. The "Add one more" button is an ordinary
 `Pressable`: an agent's tap presses it on both platforms.
 
-The links under the button call `Snaply.reset()`, `Snaply.identify(…)` and
-`Snaply.showSupportCode()`; the line below them is fed by the callbacks.
+The links under the button call `Snaply.reset()`, `Snaply.identify(…)`, `Snaply.showSupportCode()`,
+`Snaply.openMessages()`, `Snaply.setLanguage(…)` and `Snaply.stop()`; "Messages screen" shows
+`<SnaplyMessagesView>` placed by the app, and "State" reads `isLiveViewActive`,
+`isRemoteControlActive` and `messagesUnread`. The line below them is fed by the callbacks.
 
 What the agent received — iOS and Android:
 

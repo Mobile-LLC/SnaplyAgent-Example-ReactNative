@@ -2,7 +2,7 @@
  * Snaply Agent — React Native example.
  *
  * The whole integration is in this file: `Snaply.on` and `Snaply.configure` in the effect below,
- * and `<SnaplyRedact>` around what must never leave the phone. There is no Snaply code in the
+ * `<SnaplyRedact>` around what must never leave the phone, and one link per other call. There is no Snaply code in the
  * ios or android folders.
  */
 
@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import {
   Platform,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -21,11 +22,13 @@ import {
   Snaply,
   SnaplyDevelopmentMaster,
   SnaplyError,
+  SnaplyMessagesView,
   SnaplyRedact,
 } from '@snaplyagent/react-native';
 
 import { androidKey, host, iosKey } from './snaply.config';
 
+const startLanguage = 'en';
 const user = { id: 'usr_20481', name: 'Maya Kowalski' };
 
 function App() {
@@ -36,13 +39,17 @@ function App() {
   const [passport, setPassport] = useState('AB1234567');
   const [note, setNote] = useState('Leave at the door');
   const [status, setStatus] = useState('Connecting…');
+  const [unread, setUnread] = useState(0);
+  const [language, setLanguage] = useState(startLanguage);
+  const [messagesOpen, setMessagesOpen] = useState(false);
   const addItem = () => setItems(n => n + 1);
 
   useEffect(() => {
     // 1. Listen before you configure: a request can arrive as soon as the device is registered.
     Snaply.on({
       onRequestShown: () => setStatus('Support asked to see your screen…'),
-      onAllowed: () => setStatus('Screenshot shared ✓'),
+      onAllowed: capture =>
+        setStatus(`Screenshot shared ✓ (${capture.captureId})`),
       onDenied: () => setStatus('You declined the request.'),
       onExpired: () => setStatus('The request expired.'),
       onRemoteControl: active =>
@@ -53,22 +60,27 @@ function App() {
         setStatus(
           active ? 'Support is watching this screen live.' : 'Live view ended.',
         ),
-      onLiveEnded: () => setStatus('Live session ended.'),
-      onError: error => setStatus(`Snaply error: ${error.code}`),
+      onLiveEnded: sessionId => setStatus(`Live session ${sessionId} ended.`),
+      // `error.code` is the type (`invalid_key`, `messages_off`, …), `error.status` the HTTP status.
+      onError: error =>
+        setStatus(`Snaply error: ${error.code} (${error.status})`),
+      // For a badge on your own "Messages" button.
+      onMessagesUnread: setUnread,
     });
     //    Is support watching or driving the app right now? Ask before anything you would rather not
-    //    show or do meanwhile (package 1.1.0 and later):
-    //
-    //      if (Snaply.isLiveViewActive || Snaply.isRemoteControlActive) { /* hold it back */ }
+    //    show or do meanwhile — the "State" link below reads both.
 
     // 2. Configure once, with the key of this platform's product. `user` is optional — without
-    //    it the device stays anonymous and support finds it by the support code.
+    //    it the device stays anonymous and support finds it by the support code. `language` is the
+    //    language of the SDK's own texts; `collectVendorId` sends the device's vendor id; pass false to leave it out.
     Snaply.configure({
       key: Platform.OS === 'ios' ? iosKey : androidKey,
       environment: host,
       // A backend on your own machine is vouched for by the published development key.
       serverKeys: host ? [SnaplyDevelopmentMaster] : undefined,
       user,
+      language: startLanguage,
+      collectVendorId: true,
     }).then(
       () => setStatus('Ready — support can ask to see this screen.'),
       (error: SnaplyError) => setStatus(`Could not connect: ${error.code}`),
@@ -77,7 +89,13 @@ function App() {
 
   // When someone signs in after launch.
   const signIn = () => {
-    Snaply.identify(user);
+    Snaply.identify({
+      ...user,
+      phone: '+33612345678', // E.164
+      // Computed by your own server from the person's id — never in the app. Leave it undefined
+      // until your server returns it.
+      identitySignature: undefined,
+    });
     setStatus(`Signed in as ${user.name}.`);
   };
 
@@ -89,93 +107,142 @@ function App() {
     );
   };
 
+  // The app changed its language while running.
+  const switchLanguage = () => {
+    const next = language === 'en' ? 'fr' : 'en';
+    setLanguage(next);
+    Snaply.setLanguage(next);
+    setStatus(`Language: ${next}`);
+  };
+
+  const showState = () =>
+    setStatus(
+      `Live view: ${Snaply.isLiveViewActive} · remote control: ${Snaply.isRemoteControlActive} · unread: ${Snaply.messagesUnread}`,
+    );
+
+  // The Messages screen placed in your own navigation. Here: a screen of its own.
+  if (messagesOpen) {
+    return (
+      <SafeAreaProvider>
+        <SnaplyMessagesView
+          style={styles.screen}
+          onClose={() => setMessagesOpen(false)}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
       <SafeAreaView style={styles.screen}>
-        <Text style={styles.title}>Acme Delivery</Text>
-        <Text style={styles.subtitle}>
-          Order #8412 · Margherita pizza · {items}
-        </Text>
+        <ScrollView>
+          <Text style={styles.title}>Acme Delivery</Text>
+          <Text style={styles.subtitle}>
+            Order #8412 · Margherita pizza · {items}
+          </Text>
 
-        {/* Hidden by the SDK on its own: secureTextEntry is the native secure field. */}
-        <Text style={styles.label}>Account password</Text>
-        <TextInput
-          style={styles.input}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
-
-        {/* Hidden by you: wrap it in SnaplyRedact. The box is painted on the device before the
-            image is encoded. */}
-        <Text style={styles.label}>Card number</Text>
-        <SnaplyRedact>
+          {/* Hidden by the SDK on its own: secureTextEntry is the native secure field. */}
+          <Text style={styles.label}>Account password</Text>
           <TextInput
             style={styles.input}
-            value={card}
-            onChangeText={setCard}
-            keyboardType="number-pad"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
           />
-        </SnaplyRedact>
 
-        {/* Hidden from the dashboard, by identifier: Products → Hidden fields → "ibanField". */}
-        <Text style={styles.label}>IBAN</Text>
-        <TextInput
-          style={styles.input}
-          value={iban}
-          onChangeText={setIban}
-          testID="ibanField"
-        />
+          {/* Hidden by you: wrap it in SnaplyRedact. The box is painted on the device before the
+            image is encoded. */}
+          <Text style={styles.label}>Card number</Text>
+          <SnaplyRedact>
+            <TextInput
+              style={styles.input}
+              value={card}
+              onChangeText={setCard}
+              keyboardType="number-pad"
+            />
+          </SnaplyRedact>
 
-        {/* Hidden from the dashboard, by text: a rule containing "passport" matches the
+          {/* Hidden from the dashboard, by identifier: Products → Hidden fields → "ibanField". */}
+          <Text style={styles.label}>IBAN</Text>
+          <TextInput
+            style={styles.input}
+            value={iban}
+            onChangeText={setIban}
+            testID="ibanField"
+          />
+
+          {/* Hidden from the dashboard, by text: a rule containing "passport" matches the
             placeholder and the accessibility label. */}
-        <Text style={styles.label}>Passport</Text>
-        <TextInput
-          style={styles.input}
-          value={passport}
-          onChangeText={setPassport}
-          placeholder="Passport number"
-          accessibilityLabel="Passport number"
-        />
+          <Text style={styles.label}>Passport</Text>
+          <TextInput
+            style={styles.input}
+            value={passport}
+            onChangeText={setPassport}
+            placeholder="Passport number"
+            accessibilityLabel="Passport number"
+          />
 
-        {/* Not marked: captured as it is. */}
-        <Text style={styles.label}>Delivery note</Text>
-        <TextInput style={styles.input} value={note} onChangeText={setNote} />
+          {/* Not marked: captured as it is. */}
+          <Text style={styles.label}>Delivery note</Text>
+          <TextInput style={styles.input} value={note} onChangeText={setNote} />
 
-        {/* Any view, not only an input. */}
-        <Text style={styles.label}>Delivery address</Text>
-        <SnaplyRedact>
-          <Text style={styles.address}>12 Rue des Lilas, Paris</Text>
-        </SnaplyRedact>
+          {/* Any view, not only an input. */}
+          <Text style={styles.label}>Delivery address</Text>
+          <SnaplyRedact>
+            <Text style={styles.address}>12 Rue des Lilas, Paris</Text>
+          </SnaplyRedact>
 
-        <Text style={styles.error}>Payment failed — card declined (402)</Text>
+          <Text style={styles.error}>Payment failed — card declined (402)</Text>
 
-        {/* An ordinary pressable: an agent with remote control can tap it. */}
-        <Pressable
-          style={styles.button}
-          onPress={addItem}
-          testID="addItem"
-          accessibilityRole="button"
-        >
-          <Text style={styles.buttonText}>Add one more</Text>
-        </Pressable>
-
-        <View style={styles.row}>
-          <Pressable onPress={signOut} accessibilityRole="button">
-            <Text style={styles.link}>Sign out</Text>
-          </Pressable>
-          <Pressable onPress={signIn} accessibilityRole="button">
-            <Text style={styles.link}>Sign in</Text>
-          </Pressable>
+          {/* An ordinary pressable: an agent with remote control can tap it. */}
           <Pressable
-            onPress={Snaply.showSupportCode}
+            style={styles.button}
+            onPress={addItem}
+            testID="addItem"
             accessibilityRole="button"
           >
-            <Text style={styles.link}>Support code</Text>
+            <Text style={styles.buttonText}>Add one more</Text>
           </Pressable>
-        </View>
-        <Text style={styles.status}>{status}</Text>
+
+          <View style={styles.row}>
+            <Pressable onPress={signOut} accessibilityRole="button">
+              <Text style={styles.link}>Sign out</Text>
+            </Pressable>
+            <Pressable onPress={signIn} accessibilityRole="button">
+              <Text style={styles.link}>Sign in</Text>
+            </Pressable>
+            <Pressable
+              onPress={Snaply.showSupportCode}
+              accessibilityRole="button"
+            >
+              <Text style={styles.link}>Support code</Text>
+            </Pressable>
+          </View>
+          <View style={styles.row}>
+            <Pressable onPress={Snaply.openMessages} accessibilityRole="button">
+              <Text style={styles.link}>Messages ({unread})</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setMessagesOpen(true)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.link}>Messages screen</Text>
+            </Pressable>
+          </View>
+          <View style={styles.row}>
+            <Pressable onPress={switchLanguage} accessibilityRole="button">
+              <Text style={styles.link}>Language</Text>
+            </Pressable>
+            <Pressable onPress={showState} accessibilityRole="button">
+              <Text style={styles.link}>State</Text>
+            </Pressable>
+            <Pressable onPress={Snaply.stop} accessibilityRole="button">
+              <Text style={styles.link}>Stop</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.status}>{status}</Text>
+        </ScrollView>
       </SafeAreaView>
     </SafeAreaProvider>
   );
