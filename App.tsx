@@ -220,7 +220,7 @@ function App() {
             </Pressable>
           </View>
           <View style={styles.row}>
-            <Pressable onPress={Snaply.openMessages} accessibilityRole="button">
+            <Pressable onPress={() => Snaply.openMessages()} accessibilityRole="button">
               <Text style={styles.link}>Messages ({unread})</Text>
             </Pressable>
             <Pressable
